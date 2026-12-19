@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UNKO RNG</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:20px 12px;min-height:100vh;
+ background:radial-gradient(circle at top,#39214f,#100c18 70%);
+ color:white;font-family:Arial,sans-serif;text-align:center;
+}
+h1{font-size:40px;letter-spacing:3px;text-shadow:0 0 20px #c084fc}
+.subtitle{color:#c9b6db;margin-bottom:20px}
+.panel{
+ max-width:520px;margin:15px auto;padding:18px;
+ background:#21182e;border:1px solid #684783;
+ border-radius:17px;box-shadow:0 8px 25px #0005;
+}
+button{
+ border:0;border-radius:12px;padding:12px 18px;
+ margin:5px;color:white;font-weight:bold;font-size:15px;
+}
+button:disabled{opacity:.4}
+.roll{background:linear-gradient(135deg,#a855f7,#6d28d9);font-size:25px;padding:17px 40px}
+.auto{background:#2563eb}
+.sound{background:#475569}
+.equip{background:#0d9488}
+#result{font-size:30px;font-weight:bold;min-height:45px;margin:15px}
+#countdown{font-size:40px;color:#facc15}
+.stats{display:flex;justify-content:space-around;gap:10px}
+.stat{font-size:13px;color:#d8c7e8}
+.stat b{display:block;color:white;font-size:22px;margin-top:5px}
+.bar{height:10px;background:#493858;border-radius:20px;overflow:hidden;margin-top:12px}
+#xpbar{height:100%;width:0;background:linear-gradient(90deg,#c084fc,#f0abfc)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.item{background:#30233f;border:1px solid #59416e;border-radius:12px;padding:12px 5px}
+.emoji{font-size:30px}
+.name{font-weight:bold;margin:5px}
+.rate,.count{font-size:12px;color:#c7b4d7}
+.count{color:#facc15;margin-top:5px}
+.item button{padding:7px 12px;font-size:12px}
+#popup{
+ display:none;position:fixed;inset:0;background:#000d;
+ z-index:10;align-items:center;justify-content:center;padding:20px;
+}
+#popupBox{
+ width:100%;max-width:390px;padding:30px 15px;
+ border-radius:22px;background:linear-gradient(160deg,#38234d,#171020);
+ border:2px solid #c084fc;box-shadow:0 0 50px #a855f7;
+}
+#popupEmoji{font-size:75px}
+#popupName{font-size:28px;font-weight:bold;margin:12px}
+#popupText{color:#d9c7eb;margin:12px}
+.close{background:#7c3aed}
+.god{
+ background:radial-gradient(circle,#6651a0,#151020 75%)!important;
+ animation:glow 1.5s infinite alternate;
+}
+@keyframes glow{
+ from{box-shadow:0 0 15px #c4b5fd}
+ to{box-shadow:0 0 65px #fef3c7}
+}
+.poop{animation:shake .2s infinite alternate}
+@keyframes shake{
+ from{transform:rotate(-2deg) scale(1)}
+ to{transform:rotate(2deg) scale(1.04)}
+}
+#notice{font-size:12px;color:#bba8ce;margin-top:10px}
+</style>
+</head>
+<body>
+
+<h1>💩 UNKO RNG</h1>
+<div class="subtitle">運命のうんこを引き当てろ。</div>
+
+<div class="panel">
+ <div class="stats">
+  <div class="stat">ROLLS<b id="rolls">0</b></div>
+  <div class="stat">LUCK LEVEL<b id="level">1</b></div>
+  <div class="stat">LUCK BONUS<b id="luck">0%</b></div>
+ </div>
+ <div class="bar"><div id="xpbar"></div></div>
+ <div class="stat" style="margin-top:8px">XP：<span id="xp">0</span> / 100</div>
+</div>
+
+<div class="panel">
+ <div id="countdown"></div>
+ <div id="result">何が出るかな？</div>
+ <button class="roll" id="rollBtn" onclick="roll()">ROLL 💩</button>
+ <br>
+ <button class="auto" id="autoBtn" onclick="toggleAuto()">AUTO OFF</button>
+ <button class="sound" id="soundBtn" onclick="toggleSound()">🔊 SOUND ON</button>
+ <div id="notice">最初にボタンを押すと音が有効になります。</div>
+</div>
+
+<div class="panel">
+ <h2>🎒 COLLECTION</h2>
+ <div class="grid" id="collection"></div>
+</div>
+
+<div class="panel">
+ <h2>📖 UNKO DEX</h2>
+ <div id="dex"></div>
+</div>
+
+<div class="panel">
+ <h2>👑 EQUIPPED</h2>
+ <div id="equipped">なし</div>
+ <button class="equip" onclick="unequip()">装備を外す</button>
+</div>
+
+<div id="popup">
+ <div id="popupBox">
+  <div id="popupEmoji"></div>
+  <div id="popupName"></div>
+  <div id="popupText"></div>
+  <button class="close" onclick="closePopup()">CONTINUE</button>
+ </div>
+</div>
+
+<script>
+const items=[
+ {name:"うんこ",emoji:"💩",rate:50,color:"#a87942"},
+ {name:"鼻くそ",emoji:"🟢",rate:25,color:"#86efac"},
+ {name:"お父さんの靴下",emoji:"🧦",rate:15,color:"#c084fc"},
+ {name:"お母さんのパンツ",emoji:"🩲",rate:7,color:"#f9a8d4"},
+ {name:"納豆のネバネバ",emoji:"🫘",rate:2.5,color:"#facc15"},
+ {name:"トイレの神様",emoji:"🚽",rate:.45,color:"#fde68a"},
+ {name:"未確認生命体",emoji:"👾",rate:.05,color:"#fff"}
+];
+
+const KEY="unko_rng_1";
+let data;
+try{
+ data=JSON.parse(localStorage.getItem(KEY));
+}catch(e){data=null}
+
+if(!data)data={rolls:0,xp:0,level:1,inventory:{},equipped:null};
+
+let busy=false;
+let autoMode=false;
+let autoPaused=false;
+let soundEnabled=true;
+let audio=null;
+let musicTimer=null;
+let musicEndTimer=null;
+let autoTimer=null;
+
+function save(){
+ localStorage.setItem(KEY,JSON.stringify(data));
+}
+
+function luckValue(){
+ return Math.min(80,(data.level-1)*2);
+}
+
+function update(){
+ document.getElementById("rolls").textContent=data.rolls;
+ document.getElementById("level").textContent=data.level;
+ document.getElementById("luck").textContent=luckValue()+"%";
+ document.getElementById("xp").textContent=data.xp;
+ document.getElementById("xpbar").style.width=data.xp+"%";
+
+ let html="";
+ items.forEach((a,i)=>{
+  let count=data.inventory[i]||0;
+  html+=`
+   <div class="item">
+    <div class="emoji">${a.emoji}</div>
+    <div class="name" style="color:${a.color}">${a.name}</div>
+    <div class="rate">${a.rate}%</div>
+    <div class="count">所持数：${count}</div>
+    ${count>0?`<button class="equip" onclick="equip(${i})">装備</button>`:""}
+   </div>`;
+ });
+ document.getElementById("collection").innerHTML=html;
+
+ let dex="";
+ items.forEach((a,i)=>{
+  let found=(data.inventory[i]||0)>0;
+  dex+=`<div style="padding:8px;color:${found?a.color:"#777"}">
+   ${found?a.emoji:"❓"} ${found?a.name:"？？？？"} — ${found?"発見済み":"未発見"}
+  </div>`;
+ });
+ document.getElementById("dex").innerHTML=dex;
+
+ document.getElementById("equipped").textContent=
+  data.equipped!==null&&items[data.equipped]
+  ?items[data.equipped].emoji+" "+items[data.equipped].name
+  :"なし";
+}
+
+function equip(i){
+ if(!data.inventory[i])return;
+ data.equipped=i;
+ save();update();
+}
+
+function unequip(){
+ data.equipped=null;
+ save();update();
+}
+
+function initAudio(){
+ if(!soundEnabled)return;
+ if(!audio){
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  audio=new AC();
+ }
+ if(audio.state==="suspended")audio.resume();
+}
+
+function tone(freq,duration,type="sine",volume=.1,delay=0){
+ if(!soundEnabled)return;
+ initAudio();
+ if(!audio)return;
+
+ const start=audio.currentTime+delay;
+ const osc=audio.createOscillator();
+ const gain=audio.createGain();
+
+ osc.type=type;
+ osc.frequency.setValueAtTime(freq,start);
+ gain.gain.setValueAtTime(volume,start);
+ gain.gain.exponentialRampToValueAtTime(.001,start+duration);
+ osc.connect(gain);
+ gain.connect(audio.destination);
+ osc.start(start);
+ osc.stop(start+duration+.03);
+}
+
+function chord(notes,duration=.8,type="sine",volume=.07){
+ notes.forEach((n,i)=>tone(n,duration,type,volume,i*.025));
+}
+
+function stopMusic(){
+ if(musicTimer)clearInterval(musicTimer);
+ if(musicEndTimer)clearTimeout(musicEndTimer);
+ musicTimer=null;
+ musicEndTimer=null;
+}
+
+function playPoopMusic(){
+ stopMusic();
+ if(!soundEnabled)return;
+
+ const melody=[523,659,784,659,523,784,880,784,659,784,988,784,659,523,659,784];
+ let step=0;
+
+ function beat(){
+  if(!soundEnabled)return;
+  let n=melody[step%melody.length];
+  tone(n,.23,"square",.075);
+  tone(n/2,.2,"triangle",.06);
+  if(step%4===0)tone(130,.16,"sawtooth",.06);
+  step++;
+ }
+ beat();
+ musicTimer=setInterval(beat,250);
+ musicEndTimer=setTimeout(stopMusic,6500);
+}
+
+function playGodMusic(){
+ stopMusic();
+ if(!soundEnabled)return;
+
+ chord([261.63,329.63,392,523.25],2.8,"sine",.055);
+ chord([196,246.94,293.66,392],3,"sine",.045);
+ tone(1046,2,"sine",.045,.8);
+ tone(784,2.5,"sine",.04,1.4);
+
+ let step=0;
+ const notes=[523,659,784,1046,784,659,784,1046];
+ musicTimer=setInterval(()=>{
+  if(soundEnabled)tone(notes[step++%notes.length],.7,"sine",.045);
+ },420);
+ musicEndTimer=setTimeout(stopMusic,8500);
+}
+
+function playAlienMusic(){
+ stopMusic();
+ if(!soundEnabled)return;
+
+ const notes=[110,164,123,220,146,98,185];
+ let step=0;
+ tone(55,2.5,"sawtooth",.09);
+ musicTimer=setInterval(()=>{
+  if(soundEnabled)tone(notes[step++%notes.length],.45,"triangle",.07);
+ },350);
+ musicEndTimer=setTimeout(stopMusic,5500);
+}
+
+function playResultSound(i){
+ if(!soundEnabled)return;
+ stopMusic();
+
+ switch(i){
+  case 0:playPoopMusic();break;
+  case 1:
+   tone(700,.12,"sine");
+   tone(950,.15,"sine",.1,.12);
+   break;
+  case 2:
+   tone(330,.4,"triangle");
+   tone(440,.4,"triangle",.1,.2);
+   break;
+  case 3:
+   tone(180,.5,"sawtooth",.12);
+   tone(520,.5,"sine",.1,.2);
+   break;
+  case 4:
+   chord([523,659,784],.8,"triangle",.08);
+   tone(1046,.5,"sine",.08,.5);
+   break;
+  case 5:playGodMusic();break;
+  case 6:playAlienMusic();break;
+ }
+}
+
+function playRollSound(){
+ tone(180,.3,"sawtooth",.07);
+ tone(360,.3,"sawtooth",.06,.15);
+}
+
+function playCountdown(){
+ tone(800,.12,"square",.08);
+}
+
+function playAutoSound(on){
+ tone(on?660:250,.18,"triangle",.1);
+ tone(on?880:180,.22,"triangle",.08,.15);
+}
+
+function toggleSound(){
+ soundEnabled=!soundEnabled;
+ document.getElementById("soundBtn").textContent=
+  soundEnabled?"🔊 SOUND ON":"🔇 SOUND OFF";
+ if(!soundEnabled)stopMusic();
+ else initAudio();
+}
+
+function weightedRoll(){
+ const luck=luckValue();
+ const weights=items.map((a,i)=>{
+  if(i===0)return a.rate*(1-luck/100);
+  return a.rate*(1+luck*(i/100));
+ });
+ const total=weights.reduce((s,v)=>s+v,0);
+ let r=Math.random()*total;
+
+ for(let i=0;i<weights.length;i++){
+  r-=weights[i];
+  if(r<=0)return i;
+ }
+ return 0;
+}
+
+function showPopup(i){
+ const a=items[i];
+ document.getElementById("popupEmoji").textContent=a.emoji;
+ document.getElementById("popupName").textContent=a.name;
+ document.getElementById("popupName").style.color=a.color;
+ document.getElementById("popupText").textContent="基本出現率："+a.rate+"%";
+
+ const box=document.getElementById("popupBox");
+ box.className="";
+ if(i===5)box.classList.add("god");
+ if(i===0)box.classList.add("poop");
+
+ document.getElementById("popup").style.display="flex";
+}
+
+function closePopup(){
+ document.getElementById("popup").style.display="none";
+ document.getElementById("popupBox").className="";
+ busy=false;
+
+ if(autoPaused){
+  autoPaused=false;
+  autoMode=false;
+  document.getElementById("autoBtn").textContent="AUTO OFF";
+ }
+}
+
+function wait(ms){
+ return new Promise(resolve=>setTimeout(resolve,ms));
+}
+
+async function roll(fromAuto=false){
+ if(busy)return;
+ if(!fromAuto&&autoMode)return;
+
+ busy=true;
+ initAudio();
+ playRollSound();
+
+ document.getElementById("result").textContent="運命を抽選中...";
+ const cd=document.getElementById("countdown");
+
+ for(let n=3;n>=1;n--){
+  if(fromAuto&&!autoMode){
+   cd.textContent="";
+   busy=false;
+   return;
+  }
+  cd.textContent=n;
+  playCountdown();
+  await wait(400);
+ }
+
+ cd.textContent="💥";
+ await wait(250);
+ cd.textContent="";
+
+ if(fromAuto&&!autoMode){
+  busy=false;
+  return;
+ }
+
+ const i=weightedRoll();
+ const a=items[i];
+
+ data.rolls++;
+ data.inventory[i]=(data.inventory[i]||0)+1;
+ data.xp++;
+
+ if(data.xp>=100){
+  data.xp-=100;
+  data.level++;
+  tone(880,.3,"sine");
+  tone(1100,.5,"sine",.1,.2);
+ }
+
+ save();
+ update();
+
+ document.getElementById("result").textContent=a.emoji+" "+a.name;
+ document.getElementById("result").style.color=a.color;
+
+ playResultSound(i);
+ showPopup(i);
+
+ if(fromAuto&&i>=5){
+  autoMode=false;
+  autoPaused=true;
+  document.getElementById("autoBtn").textContent="AUTO OFF";
+  return;
+ }
+
+ if(fromAuto){
+  await wait(1800);
+  if(!autoMode){
+   document.getElementById("popup").style.display="none";
+   busy=false;
+   return;
+  }
+  document.getElementById("popup").style.display="none";
+  document.getElementById("popupBox").className="";
+  busy=false;
+  autoTimer=setTimeout(()=>roll(true),300);
+ }
+}
+
+function toggleAuto(){
+ initAudio();
+
+ if(autoMode){
+  autoMode=false;
+  clearTimeout(autoTimer);
+  document.getElementById("autoBtn").textContent="AUTO OFF";
+  playAutoSound(false);
+  return;
+ }
+
+ if(busy)return;
+
+ autoMode=true;
+ autoPaused=false;
+ document.getElementById("autoBtn").textContent="AUTO ON";
+ playAutoSound(true);
+ roll(true);
+}
+
+update();
+</script>
+</body>
+</html>
